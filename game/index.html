@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Reef Rush — Arcade Survival Dodger</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #06324a; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  #stage {
+    position: relative;
+    width: min(100vw, calc(100vh * 1280 / 720));
+    aspect-ratio: 1280 / 720;
+  }
+  #game-canvas { display: block; width: 100%; height: 100%; }
+
+  /* ---- HUD: DOM only, anchored to the stage corners and centre. ---- */
+  #hud { position: absolute; inset: 0; pointer-events: none; color: #fff; }
+  #hud-lives {
+    position: absolute; top: 14px; left: 18px;
+    display: flex; align-items: center; gap: 8px;
+    text-shadow: 0 2px 6px rgba(4, 40, 70, 0.8);
+  }
+  #hud-lives .label { font-size: 20px; font-weight: 800; letter-spacing: 2px; }
+  .life-icon { width: 44px; height: 30px; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.4)); transition: opacity 0.2s; }
+  .life-icon.lost { opacity: 0.85; filter: grayscale(1) drop-shadow(0 2px 3px rgba(0,0,0,0.4)); }
+  #hud-score {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    text-align: center; text-shadow: 0 2px 8px rgba(4, 40, 70, 0.85);
+  }
+  #hud-score .score-label { font-size: 18px; font-weight: 800; letter-spacing: 4px; }
+  #hud-score-value { font-size: 58px; font-weight: 900; line-height: 1; color: #ffd94d; }
+  #hud-chain { font-size: 22px; font-weight: 800; color: #7dffd4; margin-top: 2px; }
+  #hud-chain.hot { color: #ffd94d; }
+  #hud-chain-track {
+    width: 170px; height: 7px; margin: 4px auto 0;
+    background: rgba(255, 255, 255, 0.25); border-radius: 4px; overflow: hidden;
+  }
+  #hud-chain-bar { height: 100%; width: 0%; background: #7dffd4; border-radius: 4px; }
+  #hud-best { font-size: 16px; font-weight: 700; opacity: 0.9; margin-top: 3px; }
+  #hud-tide {
+    position: absolute; top: 12px; right: 20px; text-align: right;
+    text-shadow: 0 2px 8px rgba(4, 40, 70, 0.85);
+  }
+  #hud-tide-value { font-size: 40px; font-weight: 900; line-height: 1; }
+  #hud-eels { font-size: 18px; font-weight: 700; opacity: 0.95; margin-top: 2px; }
+
+  #hud-banner {
+    position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%) scale(0.9);
+    font-size: 52px; font-weight: 900; letter-spacing: 2px; color: #ffd94d;
+    text-shadow: 0 3px 0 rgba(6, 50, 74, 0.9), 0 4px 18px rgba(0, 0, 0, 0.5);
+    opacity: 0; transition: opacity 0.25s, transform 0.25s; white-space: nowrap;
+  }
+  #hud-banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #death-banner {
+    position: absolute; top: 58%; left: 50%; transform: translateX(-50%);
+    font-size: 26px; font-weight: 800; color: #ff6a5e; background: rgba(6, 20, 34, 0.72);
+    padding: 8px 20px; border-radius: 8px; opacity: 0; transition: opacity 0.25s;
+    white-space: nowrap;
+  }
+  #death-banner.show { opacity: 1; }
+
+  #deep-label {
+    position: absolute; left: 24px; top: 446px;
+    font-size: 17px; font-weight: 800; letter-spacing: 2px; color: #ffd94d;
+    text-shadow: 0 2px 6px rgba(4, 40, 70, 0.9);
+    background: rgba(6, 50, 74, 0.55); padding: 5px 12px; border-radius: 6px;
+  }
+  #hud-dash {
+    position: absolute; left: 18px; bottom: 14px;
+    font-size: 18px; font-weight: 800; letter-spacing: 1px; color: #bfefff;
+    text-shadow: 0 2px 6px rgba(4, 40, 70, 0.85);
+    background: rgba(6, 50, 74, 0.45); padding: 6px 12px; border-radius: 8px;
+  }
+  #hud-dash.ready { color: #ffd94d; }
+  #hud-hint {
+    position: absolute; right: 18px; bottom: 14px;
+    font-size: 15px; font-weight: 700; color: rgba(255, 255, 255, 0.92);
+    text-shadow: 0 2px 6px rgba(4, 40, 70, 0.85); text-align: right;
+  }
+
+  /* ---- Overlays ---- */
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: rgba(4, 32, 56, 0.55); color: #fff; pointer-events: auto;
+  }
+  .hidden { display: none !important; }
+  #title-screen h1 {
+    font-size: 84px; font-weight: 900; letter-spacing: 3px; color: #ffd94d;
+    text-shadow: 0 4px 0 rgba(6, 50, 74, 0.9), 0 8px 30px rgba(0, 0, 0, 0.55);
+  }
+  #title-screen .tagline { font-size: 24px; font-weight: 700; margin-top: 10px; color: #bfefff; }
+  #title-screen .rule { font-size: 26px; font-weight: 800; margin-top: 26px; }
+  #title-screen .start { font-size: 24px; font-weight: 800; margin-top: 30px; color: #7dffd4; animation: pulse 1.4s infinite; }
+  #title-screen .controls { font-size: 17px; margin-top: 18px; opacity: 0.92; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  #game-over h2 {
+    font-size: 76px; font-weight: 900; letter-spacing: 4px; color: #ff6a5e;
+    text-shadow: 0 4px 0 rgba(6, 20, 34, 0.9), 0 8px 30px rgba(0, 0, 0, 0.55);
+  }
+  #game-over .over-sub { font-size: 26px; font-weight: 800; color: #bfefff; margin-top: 4px; }
+  #game-over .final-label { font-size: 22px; font-weight: 800; letter-spacing: 4px; margin-top: 22px; }
+  #game-over-score { font-size: 92px; font-weight: 900; line-height: 1; color: #ffd94d; text-shadow: 0 4px 0 rgba(6, 50, 74, 0.9); }
+  #game-over-best { font-size: 22px; font-weight: 800; margin-top: 6px; }
+  #game-over-stats { font-size: 20px; font-weight: 700; margin-top: 10px; color: #bfefff; }
+  #game-over-reason { font-size: 22px; font-weight: 800; color: #ff6a5e; margin-top: 14px; }
+  #game-over .again { font-size: 24px; font-weight: 800; margin-top: 26px; color: #7dffd4; animation: pulse 1.4s infinite; }
+
+  #pause-screen { background: rgba(4, 32, 56, 0.6); }
+  #pause-screen h2 { font-size: 56px; font-weight: 900; letter-spacing: 4px; }
+  #pause-screen p { font-size: 22px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+  <div id="hud">
+    <div id="hud-lives" aria-label="3 lives left">
+      <span class="label">LIVES</span>
+      <svg class="life-icon" viewBox="0 0 44 30" aria-hidden="true"><path d="M8 15 L0 5 L4 15 L0 25 Z" fill="#ff8a3d"/><ellipse cx="22" cy="15" rx="16" ry="11" fill="#ffb62e"/><circle cx="32" cy="12" r="3.4" fill="#fff"/><circle cx="33" cy="12" r="1.8" fill="#10202e"/></svg>
+      <svg class="life-icon" viewBox="0 0 44 30" aria-hidden="true"><path d="M8 15 L0 5 L4 15 L0 25 Z" fill="#ff8a3d"/><ellipse cx="22" cy="15" rx="16" ry="11" fill="#ffb62e"/><circle cx="32" cy="12" r="3.4" fill="#fff"/><circle cx="33" cy="12" r="1.8" fill="#10202e"/></svg>
+      <svg class="life-icon" viewBox="0 0 44 30" aria-hidden="true"><path d="M8 15 L0 5 L4 15 L0 25 Z" fill="#ff8a3d"/><ellipse cx="22" cy="15" rx="16" ry="11" fill="#ffb62e"/><circle cx="32" cy="12" r="3.4" fill="#fff"/><circle cx="33" cy="12" r="1.8" fill="#10202e"/></svg>
+    </div>
+
+    <div id="hud-score">
+      <div class="score-label">SCORE</div>
+      <div id="hud-score-value">0</div>
+      <div id="hud-chain">CHAIN x1</div>
+      <div id="hud-chain-track"><div id="hud-chain-bar"></div></div>
+      <div id="hud-best">BEST 0</div>
+    </div>
+
+    <div id="hud-tide">
+      <div id="hud-tide-value">TIDE 1</div>
+      <div id="hud-eels">EELS 0</div>
+    </div>
+
+    <div id="hud-banner"><span id="hud-banner-text"></span></div>
+    <div id="death-banner"></div>
+    <div id="deep-label">DEEP ZONE — POINTS x2</div>
+    <div id="hud-dash" class="ready">DASH READY</div>
+    <div id="hud-hint">WASD / MOUSE — SWIM · SPACE / CLICK — DASH<br>P — PAUSE · M — MUTE · R — RESTART</div>
+  </div>
+
+  <div id="title-screen" class="overlay">
+    <h1>LANTERN REEF RUSH</h1>
+    <div class="tagline">A bright coral-reef arcade survival dodger</div>
+    <div class="rule">Don&rsquo;t touch the red eels. Eat the glowing plankton. Chains pay more.</div>
+    <div class="start">PRESS ENTER OR CLICK TO DIVE</div>
+    <div class="controls">WASD / ARROWS or MOUSE to swim · SPACE / CLICK to dash · P pause · M mute · R restart</div>
+  </div>
+
+  <div id="game-over" class="overlay hidden">
+    <h2>GAME OVER</h2>
+    <div class="over-sub">THE REEF GOES DARK</div>
+    <div class="final-label">FINAL SCORE</div>
+    <div id="game-over-score">0</div>
+    <div id="game-over-best">BEST 0</div>
+    <div id="game-over-stats"></div>
+    <div id="game-over-reason"></div>
+    <div class="again">PRESS R OR CLICK TO DIVE AGAIN</div>
+  </div>
+
+  <div id="pause-screen" class="overlay hidden">
+    <h2>PAUSED</h2>
+    <p>Press P to keep swimming</p>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
